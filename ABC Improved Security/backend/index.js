@@ -14,7 +14,9 @@ const pool = new Pool({
 app.use(cors());
 app.use(express.json());
 
-app.post('/auth/signup', async (req, res) => {
+const v1 = express.Router();
+
+v1.post('/auth/signup', async (req, res) => {
   const { email, password } = req.body;
   const { data, error } = await supabase.auth.signUp({ email, password });
   if (error) {
@@ -26,7 +28,7 @@ app.post('/auth/signup', async (req, res) => {
   res.status(201).json({ user: data.user });
 });
 
-app.post('/auth/login', async (req, res) => {
+v1.post('/auth/login', async (req, res) => {
   const { email, password } = req.body;
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
@@ -49,7 +51,7 @@ async function verifySupabaseSession(req, res, next) {
   next();
 }
 
-app.get('/whoami', verifySupabaseSession, (req, res) => {
+v1.get('/whoami', verifySupabaseSession, (req, res) => {
   res.json({ userId: req.user.userId, email: req.user.email, role: req.user.role });
 });
 
@@ -62,12 +64,12 @@ function requireRole(role) {
   };
 }
 
-app.get('/posts', async (req, res) => {
+v1.get('/posts', async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT posts.id, posts.title, posts.content, posts.created_at, users.username AS author
-       FROM posts JOIN users ON posts.user_id = users.id
-       ORDER BY posts.created_at DESC`
+      `SELECT abc_posts.id, abc_posts.title, abc_posts.content, abc_posts.created_at, abc_users.username AS author
+       FROM abc_posts JOIN abc_users ON abc_posts.user_id = abc_users.id
+       ORDER BY abc_posts.created_at DESC`
     );
     res.json(result.rows);
   } catch (err) {
@@ -76,11 +78,11 @@ app.get('/posts', async (req, res) => {
   }
 });
 
-app.post('/posts', verifySupabaseSession, async (req, res) => {
+v1.post('/posts', verifySupabaseSession, async (req, res) => {
   const { title, content } = req.body;
   try {
     const result = await pool.query(
-      'INSERT INTO posts (title, content, user_id) VALUES ($1, $2, $3) RETURNING *',
+      'INSERT INTO abc_posts (title, content, user_id) VALUES ($1, $2, $3) RETURNING *',
       [title, content, req.user.userId]
     );
     res.status(201).json(result.rows[0]);
@@ -90,11 +92,11 @@ app.post('/posts', verifySupabaseSession, async (req, res) => {
   }
 });
 
-app.patch('/posts/:id', verifySupabaseSession, async (req, res) => {
+v1.patch('/posts/:id', verifySupabaseSession, async (req, res) => {
   const { title, content } = req.body;
   try {
     const result = await pool.query(
-      `UPDATE posts SET title = COALESCE($1, title), content = COALESCE($2, content)
+      `UPDATE abc_posts SET title = COALESCE($1, title), content = COALESCE($2, content)
        WHERE id = $3 AND user_id = $4 RETURNING *`,
       [title, content, req.params.id, req.user.userId]
     );
@@ -108,10 +110,10 @@ app.patch('/posts/:id', verifySupabaseSession, async (req, res) => {
   }
 });
 
-app.delete('/posts/:id', verifySupabaseSession, async (req, res) => {
+v1.delete('/posts/:id', verifySupabaseSession, async (req, res) => {
   try {
     const result = await pool.query(
-      'DELETE FROM posts WHERE id = $1 AND user_id = $2 RETURNING *',
+      'DELETE FROM abc_posts WHERE id = $1 AND user_id = $2 RETURNING *',
       [req.params.id, req.user.userId]
     );
     if (result.rows.length === 0) {
@@ -124,10 +126,10 @@ app.delete('/posts/:id', verifySupabaseSession, async (req, res) => {
   }
 });
 
-app.delete('/posts/:id/force', verifySupabaseSession, requireRole('admin'), async (req, res) => {
+v1.delete('/posts/:id/force', verifySupabaseSession, requireRole('admin'), async (req, res) => {
   try {
     const result = await pool.query(
-      'DELETE FROM posts WHERE id = $1 RETURNING *',
+      'DELETE FROM abc_posts WHERE id = $1 RETURNING *',
       [req.params.id]
     );
     if (result.rows.length === 0) {
@@ -139,6 +141,8 @@ app.delete('/posts/:id/force', verifySupabaseSession, requireRole('admin'), asyn
     res.status(500).json({ error: 'Something went wrong' });
   }
 });
+
+app.use('/api/v1', v1);
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Route not found' });
